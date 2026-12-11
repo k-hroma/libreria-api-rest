@@ -7,6 +7,8 @@ type PageMetadata = {
   noIndex?: boolean;
 };
 
+const SITE_URL = 'https://librerialapalacio.vercel.app';
+
 const DEFAULT_METADATA: PageMetadata = {
   title: 'La Palacio Libros | Librería marika y lesbiana',
   description:
@@ -115,7 +117,7 @@ export function SeoManager() {
         }
         : PAGE_METADATA[pathname] ?? DEFAULT_METADATA;
 
-    const canonicalUrl = `${window.location.origin}${pathname}`;
+    const canonicalUrl = `${SITE_URL}${pathname}`;
     const robots = metadata.noIndex ? 'noindex,nofollow' : 'index,follow';
 
     document.title = metadata.title;
