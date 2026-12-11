@@ -56,9 +56,9 @@ const handleErrors = (
    * 
    * @security No leakeamos el origen bloqueado en la respuesta.
    */
-  else if (error.message?.includes('not allowed by CORS')) {
+  else if (error.message?.includes("not allowed by CORS")) {
     statusCode = 403;
-    message = 'Forbidden';
+    message = "Forbidden";
   }
 
   const isDevelopment = process.env.NODE_ENV === "development";
