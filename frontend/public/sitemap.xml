@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://librerialapalacio.vercel.app/</loc>
+  </url>
+  <url>
+    <loc>https://librerialapalacio.vercel.app/catalogo</loc>
+  </url>
+  <url>
+    <loc>https://librerialapalacio.vercel.app/libros</loc>
+  </url>
+  <url>
+    <loc>https://librerialapalacio.vercel.app/novedades</loc>
+  </url>
+  <url>
+    <loc>https://librerialapalacio.vercel.app/fanzines</loc>
+  </url>
+  <url>
+    <loc>https://librerialapalacio.vercel.app/usados</loc>
+  </url>
+  <url>
+    <loc>https://librerialapalacio.vercel.app/escritorxs</loc>
+  </url>
+  <url>
+    <loc>https://librerialapalacio.vercel.app/nosotrxs</loc>
+  </url>
+  <url>
+    <loc>https://librerialapalacio.vercel.app/contacto</loc>
+  </url>
+</urlset>
