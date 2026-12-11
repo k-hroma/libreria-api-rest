@@ -5,7 +5,7 @@
 
 /** Libro - coincide con IBook del backend */
 export interface Book {
-  _id: string;          // MongoDB ObjectId como string
+  _id: string;
   img: string;
   isbn: string;
   title: string;
@@ -17,12 +17,12 @@ export interface Book {
   usado: boolean;
   latestBook: boolean;
   fanzine: boolean;
-  showInHome: boolean; 
+  showInHome: boolean;
   homeOrder: number | null;
   description: string;
   url: string;
-  createdAt: string;    // ISO date
-  updatedAt: string;    // ISO date
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** Campos para crear libro - coincide con AddBookBody */
@@ -38,13 +38,13 @@ export interface CreateBookInput {
   usado: boolean;
   latestBook: boolean;
   fanzine: boolean;
-  showInHome: boolean; 
+  showInHome: boolean;
   homeOrder: number | null;
   description: string;
   url: string;
 }
 
-/** Campos para actualizar - coincide con UpdateBookBody (todo opcional) */
+/** Campos para actualizar - coincide con UpdateBookBody */
 export type UpdateBookInput = Partial<CreateBookInput>;
 
 /** Respuesta de lista de libros */
@@ -52,6 +52,24 @@ export interface BooksResponse {
   success: true;
   message: string;
   data: Book[];
+}
+
+/** Metadatos de una respuesta paginada */
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+/** Respuesta paginada de libros */
+export interface PaginatedBooksResponse {
+  success: true;
+  message: string;
+  data: Book[];
+  meta: PaginationMeta;
 }
 
 /** Respuesta de libro único */

@@ -22,6 +22,8 @@ export type {
   CreateBookInput,
   UpdateBookInput,
   BooksResponse,
+  PaginatedBooksResponse,
+  PaginationMeta,
   BookResponse,
   BookFilters,
   SearchQuery,
