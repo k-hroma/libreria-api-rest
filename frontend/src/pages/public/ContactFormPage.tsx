@@ -89,6 +89,7 @@ export default function ContactFormPage() {
                   id="nombre"
                   name="nombre"
                   placeholder="nombre"
+                  aria-label="Nombre"
                   required
                   value={nombre}
                   onChange={handleChange}
@@ -101,6 +102,7 @@ export default function ContactFormPage() {
                   id="email"
                   name="email"
                   placeholder="tu@mail.com"
+                  aria-label="Correo electrónico"
                   required
                   value={email}
                   onChange={handleChange}
@@ -118,6 +120,7 @@ export default function ContactFormPage() {
                   id="instagram"
                   name="instagram"
                   placeholder="ig o red social (opcional)"
+                  aria-label="Instagram o red social, opcional"
                   value={instagram}
                   onChange={handleChange}
                   disabled={isSubmitting}
@@ -130,6 +133,7 @@ export default function ContactFormPage() {
                   id="telefono"
                   name="telefono"
                   placeholder="tel (opcional)"
+                  aria-label="Teléfono, opcional"
                   value={telefono}
                   onChange={handleChange}
                   disabled={isSubmitting}

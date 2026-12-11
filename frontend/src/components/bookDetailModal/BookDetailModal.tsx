@@ -137,7 +137,7 @@ export const BookDetailModal = ({
           onClick={onClose}
           aria-label="Cerrar detalle del libro"
         >
-          ×
+          x
         </button>
 
         <div className="modal-content">

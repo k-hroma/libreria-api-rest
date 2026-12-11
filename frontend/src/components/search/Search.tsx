@@ -69,10 +69,15 @@ export function SearchBooks() {
           autoComplete='off'
           className="search-input"
           placeholder="Título, autorx, editorial, ISBN"
+          aria-label="Buscar libros y escritorxs por título, autorx, editorial o ISBN"
           value={inputValue}
           onChange={handleSearchTerm}
         />
-        <button type="submit" className="icon-lupa">
+        <button
+          type="submit"
+          className="icon-lupa"
+          aria-label="Buscar"
+        >
           <Search fill="#954300" />
         </button>
       </form>
@@ -81,7 +86,7 @@ export function SearchBooks() {
         <div className="search-toast">
           <span>{errorMsg}</span>
           <button className="toast-close" onClick={() => setErrorMsg('')}>
-            ×
+            x
           </button>
         </div>
       )}
