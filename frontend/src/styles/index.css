@@ -69,3 +69,15 @@ body {
   width: 100%;
   background-color: var(--pink);
 }
+
+/* Eliminar el estilo de foco predeterminado */
+:where(button, a):focus {
+  outline: none;
+  box-shadow: none;
+}
+
+:where(button, a):focus-visible {
+  outline: 1px solid var(--green);
+  outline-offset: 1px;
+}
+
