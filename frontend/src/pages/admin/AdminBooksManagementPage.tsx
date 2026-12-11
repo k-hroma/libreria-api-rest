@@ -711,8 +711,10 @@ export default function AdminBooksManagementPage() {
                 <button
                   className="admin-dashboard__category-btn admin-dashboard__category-btn--clear"
                   onClick={() => {
+                    categoryRequestRef.current += 1;
                     setActiveCategory('all');
                     setResults([]);
+                    categoryRequestRef.current += 1;
                     setPagination(null);
                     setIsLoadingCategory(false);
                     setErrorMsg('');
