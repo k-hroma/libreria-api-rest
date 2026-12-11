@@ -1,11 +1,22 @@
 import { useForm } from '../../hooks/useForm';
 import { Link } from 'react-router-dom';
-import { useState, useCallback } from 'react';
-import type { CreateBookInput, Book } from '../../types';
-import { searchBooks, getBooksByCategory, createBook, updateBook, deleteBook, getBooks } from '../../api/books';
+import { useState, useCallback, useRef } from 'react';
+import type {
+  CreateBookInput,
+  Book,
+  BookFilters,
+  PaginationMeta,
+} from '../../types';
+import {
+  searchBooks,
+  createBook,
+  updateBook,
+  deleteBook,
+  getBooksPage,
+} from '../../api/books';
 import { ImageUpload } from '../../components/ImageUpload/ImageUpload';
 import '../../styles/pages/admin/admin-books-management.css';
-
+import '../../styles/pages/admin/admin-books-pagination.css';
 
 // '' (string vacío) para mantener el control del componente (controlled component).
 type BookFormData = {
@@ -27,6 +38,8 @@ type BookFormData = {
 }
 
 type CategoryFilter = 'all' | 'latestBook' | 'fanzine' | 'showInHome' | 'viewAll' | 'usado';
+
+const ADMIN_PAGE_SIZE = 50;
 
 const INITIAL_FORM_BOOK_DATA: BookFormData = {
   img: '',
@@ -95,6 +108,10 @@ export default function AdminBooksManagementPage() {
 
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('all');
 
+  const [pagination, setPagination] = useState<PaginationMeta | null>(null);
+  const [isLoadingCategory, setIsLoadingCategory] = useState(false);
+  const categoryRequestRef = useRef(0);
+
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -147,8 +164,31 @@ export default function AdminBooksManagementPage() {
   const handleDelete = async (bookId: string) => {
     try {
       await deleteBook(bookId);
-      setResults(results.filter(b => b._id !== bookId));
+
+      const remainingResults = results.filter((book) => book._id !== bookId);
+      setResults(remainingResults);
       setDeleteConfirmId(null);
+
+      if (!pagination) {
+        return;
+      }
+
+      const totalItems = Math.max(0, pagination.totalItems - 1);
+
+      if (remainingResults.length === 0 && pagination.page > 1) {
+        await handleCategorySearch(activeCategory, pagination.page - 1);
+        return;
+      }
+
+      const totalPages = Math.ceil(totalItems / pagination.limit);
+
+      setPagination({
+        ...pagination,
+        totalItems,
+        totalPages,
+        hasNextPage: pagination.page < totalPages,
+        hasPreviousPage: pagination.page > 1,
+      });
     } catch (error) {
       console.error('Error al eliminar:', error);
       setErrorMsg('Error al eliminar el libro');
@@ -156,10 +196,13 @@ export default function AdminBooksManagementPage() {
   };
 
   const handleCancelEdit = () => {
+    categoryRequestRef.current += 1;
     resetForm();
     setEditingBookId(null);
     setSubmitStatus('idle');
     setResults([]);
+    setPagination(null);
+    setIsLoadingCategory(false);
     setActiveCategory('all');
     setInputValue('');
     setErrorMsg('');
@@ -173,6 +216,9 @@ export default function AdminBooksManagementPage() {
 
   const handleSearchSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
+    categoryRequestRef.current += 1;
+    setIsLoadingCategory(false);
+    setPagination(null);
     if (inputValue.trim() === '') {
       setErrorMsg('La búsqueda no puede estar vacía.');
       setResults([]);
@@ -199,37 +245,77 @@ export default function AdminBooksManagementPage() {
     }
   };
 
-  const handleCategorySearch = async (category: CategoryFilter) => {
+  async function handleCategorySearch(
+    category: CategoryFilter,
+    page = 1,
+  ): Promise<void> {
+    const requestId = ++categoryRequestRef.current;
+
     setActiveCategory(category);
     setErrorMsg('');
     setInputValue('');
 
     if (category === 'all') {
       setResults([]);
+      setPagination(null);
+      setIsLoadingCategory(false);
       return;
     }
 
-    try {
-      let books;
-      if (category === 'viewAll') {
-        books = await getBooks();
-      } else {
-        books = await getBooksByCategory(category);
-      }
-      setResults(books);
+    let filters: BookFilters | undefined;
 
-      if (books.length === 0) {
-        setErrorMsg(category === 'viewAll'
-          ? 'No hay libros registrados'
-          : `No se encontraron libros en esta categoría`
+    switch (category) {
+      case 'viewAll':
+        filters = undefined;
+        break;
+      case 'usado':
+        filters = { usado: true };
+        break;
+      case 'latestBook':
+        filters = { latestBook: true };
+        break;
+      case 'fanzine':
+        filters = { fanzine: true };
+        break;
+      case 'showInHome':
+        filters = { showInHome: true };
+        break;
+    }
+
+    setIsLoadingCategory(true);
+
+    try {
+      const response = await getBooksPage(filters, page, ADMIN_PAGE_SIZE);
+
+      if (requestId !== categoryRequestRef.current) {
+        return;
+      }
+
+      setResults(response.data);
+      setPagination(response.meta);
+
+      if (response.data.length === 0) {
+        setErrorMsg(
+          category === 'viewAll'
+            ? 'No hay libros registrados'
+            : 'No se encontraron libros en esta categoría',
         );
       }
     } catch (error) {
+      if (requestId !== categoryRequestRef.current) {
+        return;
+      }
+
       const errMsg = error instanceof Error ? error.message : 'Error inesperado';
       setErrorMsg(`Ocurrió un error al buscar: ${errMsg}`);
       setResults([]);
+      setPagination(null);
+    } finally {
+      if (requestId === categoryRequestRef.current) {
+        setIsLoadingCategory(false);
+      }
     }
-  };
+  }
 
   const handleImageChange = useCallback((url: string) => {
     setFormData(prev => ({ ...prev, img: url }));
@@ -627,6 +713,8 @@ export default function AdminBooksManagementPage() {
                   onClick={() => {
                     setActiveCategory('all');
                     setResults([]);
+                    setPagination(null);
+                    setIsLoadingCategory(false);
                     setErrorMsg('');
                   }}
                 >
@@ -647,16 +735,19 @@ export default function AdminBooksManagementPage() {
                   {activeCategory === 'showInHome' && 'Mostrar en Home'}
                   {activeCategory === 'usado' && 'Usados'}
                 </strong>
-                <span> ({results.length} {results.length === 1 ? 'libro' : 'libros'})</span>
+                <span> ({pagination?.totalItems ?? results.length}{' '}
+                  {(pagination?.totalItems ?? results.length) === 1 ? 'libro' : 'libros'})</span>
               </div>
             )}
 
             {results.length === 0 ? (
               <div className="admin-dashboard__placeholder">
                 <p>
-                  {activeCategory !== 'all'
-                    ? `No hay libros en esta categoría`
-                    : 'Realizá una búsqueda para encontrar libros, seleccioná una categoría o ver todos'}
+                  {isLoadingCategory
+                    ? 'Cargando libros...'
+                    : activeCategory !== 'all'
+                      ? 'No hay libros en esta categoría'
+                      : 'Realizá una búsqueda para encontrar libros, seleccioná una categoría o ver todos'}
                 </p>
               </div>
             ) : (
@@ -725,6 +816,44 @@ export default function AdminBooksManagementPage() {
                   </div>
                 ))}
               </div>
+            )}
+            {pagination && pagination.totalPages > 1 && (
+              <nav
+                className="admin-books-pagination"
+                aria-label="Paginación del catálogo"
+              >
+                <button
+                  type="button"
+                  className="admin-books-pagination__button"
+                  disabled={!pagination.hasPreviousPage || isLoadingCategory}
+                  onClick={() =>
+                    void handleCategorySearch(
+                      activeCategory,
+                      pagination.page - 1,
+                    )
+                  }
+                >
+                  Anterior
+                </button>
+
+                <span aria-live="polite">
+                  Página {pagination.page} de {pagination.totalPages}
+                </span>
+
+                <button
+                  type="button"
+                  className="admin-books-pagination__button"
+                  disabled={!pagination.hasNextPage || isLoadingCategory}
+                  onClick={() =>
+                    void handleCategorySearch(
+                      activeCategory,
+                      pagination.page + 1,
+                    )
+                  }
+                >
+                  Siguiente
+                </button>
+              </nav>
             )}
           </div>
         )}
