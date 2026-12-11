@@ -16,40 +16,37 @@ let accessToken: string | null = null;
  * Cola de requests pendientes mientras se refresca el token
  */
 let isRefreshing = false;
-let refreshSubscribers: Array<(token: string) => void> = [];
 
-/**
- * Guarda el access token en memoria
- */
+let refreshSubscribers: Array<{
+  resolve: (token: string) => void;
+  reject: (error: unknown) => void;
+}> = [];
+
 export const setAccessToken = (token: string): void => {
   accessToken = token;
 };
 
-/**
- * Limpia el access token
- */
 export const clearAccessToken = (): void => {
   accessToken = null;
 };
 
-/**
- * Obtiene el token actual
- */
 export const getAccessToken = (): string | null => accessToken;
 
-/**
- * Notifica a todos los requests que estaban esperando el nuevo token
- */
 const onTokenRefreshed = (newToken: string): void => {
-  refreshSubscribers.forEach((callback) => callback(newToken));
+  refreshSubscribers.forEach(({ resolve }) => resolve(newToken));
   refreshSubscribers = [];
 };
 
-/**
- * Agrega un request a la cola de espera
- */
-const addRefreshSubscriber = (callback: (token: string) => void): void => {
-  refreshSubscribers.push(callback);
+const onRefreshFailed = (error: unknown): void => {
+  refreshSubscribers.forEach(({ reject }) => reject(error));
+  refreshSubscribers = [];
+};
+
+const addRefreshSubscriber = (
+  resolve: (token: string) => void,
+  reject: (error: unknown) => void
+): void => {
+  refreshSubscribers.push({ resolve, reject });
 };
 
 /**
@@ -66,34 +63,44 @@ export const refreshAccessToken = async (): Promise<{ token: string; user: User 
   });
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: 'Error desconocido' }));
-    throw new Error(error.message || 'Refresh token inválido o expirado');
+    const error = await response.json().catch(() => ({
+      success: false,
+      message: 'Error desconocido',
+    }));
+
+    throw {
+      success: false,
+      message: error.message || 'Refresh token inválido o expirado',
+    } as ApiError;
   }
 
   const data: RefreshResponse = await response.json();
-  /*  res.status(200).json({
-      success: true,
-      message: "Token refreshed successfully",
-      token: newAccessToken,
-    }); */
-  
-  // Guardar el nuevo token en memoria
-  setAccessToken(data.token);
-  
-  // Decodificar payload del JWT para obtener usuario //
 
-  // 1.Divide el JWT: .split: ["header", "payload", "signature"]
-  //2. Extrae el payload [1] = payload
-  //3. Decodifica base 64 -> //atob: Convierte Base64 → texto normal.
-  //4. Convierto el payload a string JSON:
-  const payload = JSON.parse(atob(data.token.split('.')[1]));   //
+  setAccessToken(data.token);
+
+  const encodedPayload = data.token.split('.')[1];
+
+  if (!encodedPayload) {
+    throw {
+      success: false,
+      message: 'Respuesta de autenticación inválida',
+    } as ApiError;
+  }
+
+  const payload = JSON.parse(atob(encodedPayload)) as {
+    id: string;
+    name: string;
+    email: string;
+    role: User['role'];
+  };
+
   const user: User = {
     id: payload.id,
     name: payload.name,
     email: payload.email,
     role: payload.role,
   };
-  
+
   return { token: data.token, user };
 };
 
@@ -125,28 +132,29 @@ export async function httpClient<T>(
     let response = await fetch(url, config);
 
     // Si da 401, intentar refresh y reintentar
-    if (response.status === 401 && accessToken) {
+        if (response.status === 401 && accessToken) {
       if (!isRefreshing) {
         isRefreshing = true;
 
-        try {
-          // 🆕 FIX: Extraemos solo el token string del objeto retornado
-          const { token: newToken } = await refreshAccessToken();
-          onTokenRefreshed(newToken);
-        } catch (refreshError) {
-          clearAccessToken();
-          throw refreshError;
-        } finally {
-          isRefreshing = false;
-        }
+        refreshAccessToken()
+          .then(({ token: newToken }) => {
+            onTokenRefreshed(newToken);
+          })
+          .catch((refreshError: unknown) => {
+            clearAccessToken();
+            onRefreshFailed(refreshError);
+          })
+          .finally(() => {
+            isRefreshing = false;
+          });
       }
 
-      // Esperar a que termine el refresh en curso
-      const newToken = await new Promise<string>((resolve) => {
-        addRefreshSubscriber((token) => resolve(token));
+      const newToken = await new Promise<string>((resolve, reject) => {
+        addRefreshSubscriber(resolve, reject);
       });
 
       headers['Authorization'] = `Bearer ${newToken}`;
+
       response = await fetch(url, {
         ...config,
         headers,
