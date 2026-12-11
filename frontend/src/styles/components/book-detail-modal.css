@@ -69,6 +69,16 @@
   transform: rotate(90deg);
 }
 
+.modal-close:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.modal-close:focus-visible {
+  outline: 1px solid var(--pink);
+  outline-offset: 1px;
+}
+
 .modal-content {
   display: grid;
   grid-template-columns: 45% 55%;
