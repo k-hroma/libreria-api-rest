@@ -7,6 +7,8 @@ import mongoose from 'mongoose';
 import type { IWriter } from "../types/writerInterface.js";
 import { escapeRegExp } from "../utils/escapeRegExp.js";
 
+const SEARCH_TIMEOUT_MS = 5000;
+
 const getWriters = async (
   req: Request<{}, {}, {}, {recomended?: string}>,
   res: Response<QueryResponse>,
@@ -109,6 +111,7 @@ const searchWriter = async (
         { $text: { $search: term } },
         { score: { $meta: "textScore" } }
       )
+        .maxTimeMS(SEARCH_TIMEOUT_MS)
         .sort({ score: { $meta: "textScore" } })
         .limit(20)
         .lean<IWriter[]>();
@@ -123,6 +126,7 @@ const searchWriter = async (
             { lastName: regex },
           ],
         })
+          .maxTimeMS(SEARCH_TIMEOUT_MS)
           .limit(20)
           .lean<IWriter[]>();
       }
@@ -135,6 +139,14 @@ const searchWriter = async (
         data: results,
       });
     } catch (error: unknown) {
+      if ((error as { code?: number }).code === 50) {
+        res.status(503).json({
+          success: false,
+          message: "Search operation timed out. Please try again.",
+        });
+        return;
+      }
+
       next(error);
     }
   
