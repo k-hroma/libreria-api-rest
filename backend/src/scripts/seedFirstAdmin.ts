@@ -17,6 +17,7 @@ import { connectMongoDB } from "../config/mongoDB.js";
 
 //Más rounds = más seguro pero más lento. 10 es el estándar recomendado.
 const SALT_ROUNDS = 10;
+const MIN_ADMIN_PASSWORD_LENGTH = 8;
 
 /**
  * Crea el primer admin si no existe ninguno.
@@ -62,6 +63,51 @@ const seedFirstAdmin = async (): Promise<void> => {
        * Cerrar conexión incluso en caso de error de configuración
        * para evitar dejar el proceso colgado.
        */
+      await mongoose.connection.close(false);
+      process.exit(1);
+    }
+
+        if (adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
+      console.error(
+        `FIRST_ADMIN_PASSWORD must contain at least ${MIN_ADMIN_PASSWORD_LENGTH} characters`
+      );
+
+      await mongoose.connection.close(false);
+      process.exit(1);
+    }
+
+    if (!/[A-Z]/.test(adminPassword)) {
+      console.error(
+        "FIRST_ADMIN_PASSWORD must contain at least one uppercase letter"
+      );
+
+      await mongoose.connection.close(false);
+      process.exit(1);
+    }
+
+    if (!/[0-9]/.test(adminPassword)) {
+      console.error(
+        "FIRST_ADMIN_PASSWORD must contain at least one number"
+      );
+
+      await mongoose.connection.close(false);
+      process.exit(1);
+    }
+
+    if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(adminPassword)) {
+      console.error(
+        "FIRST_ADMIN_PASSWORD must contain at least one special character"
+      );
+
+      await mongoose.connection.close(false);
+      process.exit(1);
+    }
+
+    if (/\s/.test(adminPassword)) {
+      console.error(
+        "FIRST_ADMIN_PASSWORD must not contain spaces"
+      );
+
       await mongoose.connection.close(false);
       process.exit(1);
     }
