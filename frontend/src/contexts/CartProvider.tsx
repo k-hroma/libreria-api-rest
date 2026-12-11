@@ -108,14 +108,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // Se ejecuta SOLO cuando isLoading pasa a false por primera vez,
   // garantizando que getStorageKey() tiene el valor correcto (usuario real o guest).
   useEffect(() => {
-    if (isLoading) return; // esperamos a que auth resuelva
+    if (isLoading) return;
 
     const key = getStorageKey();
-    const saved = localStorage.getItem(key);
+    const items = loadValidatedCart(key);
 
     dispatch({
       type: 'LOAD_CART',
-      payload: saved ? (JSON.parse(saved) as CartItem[]) : [],
+      payload: items,
     });
   }, [isLoading, getStorageKey]);
 
@@ -183,3 +183,71 @@ export function CartProvider({ children }: { children: ReactNode }) {
     </CartContext.Provider>
   );
 }
+
+const isValidCartItem = (item: unknown): item is CartItem => {
+  if (typeof item !== 'object' || item === null) {
+    return false;
+  }
+
+  const candidate = item as Partial<CartItem>;
+
+  if (typeof candidate.quantity !== 'number') {
+    return false;
+  }
+
+  if (!Number.isInteger(candidate.quantity) || candidate.quantity < 1) {
+    return false;
+  }
+
+  if (typeof candidate.book !== 'object' || candidate.book === null) {
+    return false;
+  }
+
+  const book = candidate.book as Partial<CartItem['book']>;
+
+  return (
+    typeof book._id === 'string' &&
+    typeof book.title === 'string' &&
+    typeof book.firstName === 'string' &&
+    typeof book.lastName === 'string' &&
+    typeof book.editorial === 'string' &&
+    typeof book.isbn === 'string' &&
+    typeof book.img === 'string' &&
+    typeof book.url === 'string' &&
+    typeof book.description === 'string' &&
+    typeof book.price === 'number' &&
+    Number.isFinite(book.price) &&
+    book.price >= 0 &&
+    typeof book.stock === 'number' &&
+    Number.isInteger(book.stock) &&
+    book.stock >= 0
+  );
+};
+
+const loadValidatedCart = (key: string): CartItem[] => {
+  const saved = localStorage.getItem(key);
+
+  if (!saved) {
+    return [];
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(saved);
+
+    if (!Array.isArray(parsed)) {
+      localStorage.removeItem(key);
+      return [];
+    }
+
+    const validItems = parsed.filter(isValidCartItem);
+
+    if (validItems.length !== parsed.length) {
+      localStorage.setItem(key, JSON.stringify(validItems));
+    }
+
+    return validItems;
+  } catch {
+    localStorage.removeItem(key);
+    return [];
+  }
+};
