@@ -31,13 +31,15 @@ Una librería independiente con catálogo de libros y fanzines manejaba su inven
 **Catálogo público**
 
 - Listado de libros, fanzines y novedades con filtros combinados
+- Paginación incremental del catálogo público y búsqueda por páginas en administración
 - Búsqueda full-text (título, autor, editorial) con fallback regex
 - Perfil de autor/escritorx con biografía y libros relacionados
-- Carrito de compras (estado en memoria con Context API)
+- Carrito con Context API y persistencia validada en `localStorage`, separada por usuario
 
 **Panel de administración** (solo admin)
 
 - CRUD completo de libros y escritorxs
+- Listado paginado de libros por categoría
 - Upload de imágenes de portada vía Cloudinary
 - Registro de nuevos administradores (solo desde cuenta admin)
 - Dashboard con estado del catálogo
@@ -47,6 +49,13 @@ Una librería independiente con catálogo de libros y fanzines manejaba su inven
 - Login/registro con JWT de 15 minutos
 - Sesión persistente con refresh tokens de 7 días
 - Logout individual y logout de todos los dispositivos
+
+**SEO y accesibilidad**
+
+- Metadatos dinámicos por ruta, canonical URLs y páginas privadas/no útiles marcadas `noindex`
+- Sitemap y `robots.txt` publicados en el frontend
+- Modal de libro y menú móvil operables por teclado, con control y restauración del foco
+- Nombres accesibles en los campos del formulario de contacto y del buscador
 
 ---
 
@@ -92,6 +101,8 @@ let refreshSubscribers: Array<(token: string) => void> = [];
 
 Si 5 requests simultáneos reciben 401, solo **uno** llama a `/auth/refresh`. Los otros 4 se suscriben y reciben el nuevo token cuando el primero resuelve. Sin esto: 5 refresh simultáneos, condición de carrera en las cookies, comportamiento undefined.
 
+Si el refresh falla, las solicitudes que estaban esperando se rechazan con el mismo error en lugar de quedar pendientes.
+
 ### 4. External Store Pattern con `useSyncExternalStore`
 
 El estado de autenticación vive **fuera de React** en un store a nivel de módulo. `doRefresh()` se ejecuta al importar el módulo — antes del primer render de cualquier componente. Elimina el "flash de no-autenticado" al recargar la página con sesión activa.
@@ -113,6 +124,7 @@ Las búsquedas nunca se cachean (cada input de usuario requiere resultado fresco
 ### 6. Seguridad en capa de configuración
 
 - **CORS fail-fast:** Si `FRONTEND_URL` no está en producción, la app tira error al arrancar (no silenciosamente usa localhost)
+- **Validación de origen en autenticación:** Las solicitudes de autenticación rechazan con `403` los orígenes que no están permitidos
 - **Sanitización de errores:** Errores 5xx devuelven mensaje genérico en producción; 4xx pasan el mensaje original
 - **Audit log sin PII:** Los logs de seguridad registran `userId`, IP, timestamp — nunca email ni nombre
 - **Rate limiting diferenciado:** 100 req/15min general, 10 req/15min en endpoints de auth (con `skipSuccessfulRequests: true`)
@@ -120,12 +132,18 @@ Las búsquedas nunca se cachean (cada input de usuario requiere resultado fresco
 ### 7. Búsqueda en dos estrategias
 
 ```
-1. MongoDB $text index → resultados rankeados por relevancia (rápido)
-2. Si sin resultados → regex con escapeRegExp() + maxTimeMS(5000)
-                       ↑ previene ReDoS    ↑ previene starvation del servidor
+Libros:
+1. MongoDB $text index → resultados rankeados por relevancia
+2. Si no hay resultados → fallback regex con escapeRegExp() y maxTimeMS(5000)
+3. El fallback limitado por tiempo devuelve 503 si vence
+
+Escritorxs:
+1. MongoDB $text index → resultados rankeados por relevancia
+2. Si no hay resultados → fallback regex con escapeRegExp()
+3. Ambas consultas tienen maxTimeMS(5000); un timeout devuelve 503
 ```
 
-`escapeRegExp` neutraliza input como `(.*)+` que podría causar backtracking exponencial en el motor de regex.
+`escapeRegExp` neutraliza input como `(.*)+` que podría causar backtracking exponencial en el motor de regex. Los fallbacks con timeout evitan que una búsqueda lenta ocupe recursos del servidor indefinidamente.
 
 ### 8. TypeScript con flags avanzados
 
@@ -136,6 +154,18 @@ Las búsquedas nunca se cachean (cada input de usuario requiere resultado fresco
 ```
 
 Estos flags son más estrictos que la configuración por defecto de `strict` y eliminan categorías completas de bugs en tiempo de compilación.
+
+### 9. Paginación aditiva del catálogo
+
+`GET /books/page` recibe `page` y `limit`, aplica filtros de categoría y devuelve `data` junto con `meta` (`totalItems`, `totalPages` y disponibilidad de páginas anterior y siguiente). Usa 24 elementos por página por defecto y limita el máximo a 100.
+
+El catálogo público ofrece “Cargar más” y el panel admin muestra 50 libros por página. Se conserva `GET /books` para los flujos que todavía necesitan la lista completa, como la home.
+
+### 10. SEO técnico y accesibilidad
+
+El frontend actualiza título, descripción, canonical y Open Graph al cambiar de ruta. Las páginas de administración, búsqueda, login y registro se marcan `noindex`; el sitemap incluye las rutas públicas estables. El `index.html` no se cachea, los assets de Vite se cachean como inmutables y `robots.txt`/`sitemap.xml` tienen caché de una hora.
+
+Como el frontend es una SPA de Vite, los metadatos por ruta se actualizan en el cliente; este mecanismo no reemplaza SSR ni prerenderizado para rastreadores que no ejecutan JavaScript.
 
 ---
 
@@ -166,13 +196,13 @@ npm run dev
 
 **Variables de entorno requeridas (backend):**
 
-| Variable               | Descripción                                        |
-| ---------------------- | -------------------------------------------------- |
-| `MONGO_URI`            | Connection string de MongoDB Atlas                 |
-| `JWT_SECRET`           | Mínimo 32 caracteres aleatorios                    |
-| `FRONTEND_URL`         | URL del frontend en producción (requerido en prod) |
-| `FIRST_ADMIN_EMAIL`    | Para el script de seed inicial                     |
-| `FIRST_ADMIN_PASSWORD` | Mínimo 8 caracteres                                |
+| Variable               | Descripción                                                              |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `MONGO_URI`            | Connection string de MongoDB Atlas                                       |
+| `JWT_SECRET`           | Mínimo 32 caracteres aleatorios                                          |
+| `FRONTEND_URL`         | URL del frontend en producción (requerido en prod)                       |
+| `FIRST_ADMIN_EMAIL`    | Para el script de seed inicial                                           |
+| `FIRST_ADMIN_PASSWORD` | Mínimo 8 caracteres, mayúscula, número y carácter especial; sin espacios |
 
 **Health check:** `GET /health` devuelve estado de la app y conexión a BD (usado por Render para monitoreo).
 
@@ -180,9 +210,8 @@ npm run dev
 
 ## Próximos pasos
 
-- [ ] Tests unitarios con Vitest (priority: controladores de auth y `DataCache`)
+- [ ] Tests unitarios de `DataCache` y otros flujos del frontend
 - [ ] Tests de integración con supertest (endpoints `/auth/login`, `/auth/refresh`, token reuse detection)
-- [ ] Paginación en `GET /books` (`?page=&limit=` con `meta` en respuesta)
 - [ ] Sistema de logs estructurados (Winston/Pino)
 - [ ] Documentación OpenAPI con Swagger
 
