@@ -4,19 +4,17 @@
  * @module app
  */
 
-
-
 import cookieParser from "cookie-parser";
-import express from 'express';
-import type { Application, Request, Response } from 'express';
-import cors from 'cors';
-import type { CorsOptions } from 'cors';
-import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
-import mongoose from 'mongoose';
-import { handleErrors } from './middlewares/handleErrors.js';
-import { bookRouter } from './routes/bookRouter.js';
-import { authRouter } from './routes/authRouter.js';
+import express from "express";
+import type { Application, Request, Response, NextFunction } from "express";
+import cors from "cors";
+import type { CorsOptions } from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import mongoose from "mongoose";
+import { handleErrors } from "./middlewares/handleErrors.js";
+import { bookRouter } from "./routes/bookRouter.js";
+import { authRouter } from "./routes/authRouter.js";
 import { writerRouter } from "./routes/writerRouter.js";
 
 type CorsCallback = (err: Error | null, allow?: boolean) => void;
@@ -30,7 +28,7 @@ type CorsCallback = (err: Error | null, allow?: boolean) => void;
 const app: Application = express();
 
 // Confía en el proxy de Render para obtener IP real del cliente
-app.set('trust proxy', 1);
+app.set("trust proxy", 1);
 // ============================================================================
 // CONFIGURACIÓN DE SEGURIDAD (Helmet + Rate Limiting)
 // ============================================================================
@@ -41,17 +39,19 @@ app.set('trust proxy', 1);
  * 
  * @security Desactiva X-Powered-By, configura CSP, HSTS, y otros headers.
  */
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      scriptSrc: ["'self'"],
-      imgSrc: ["'self'", "data:", "https:"],
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'"],
+        imgSrc: ["'self'", "data:", "https:"],
+      },
     },
-  },
-  crossOriginEmbedderPolicy: false, // Desactivado para permitir imágenes de URLs externas
-}));
+    crossOriginEmbedderPolicy: false, // Desactivado para permitir imágenes de URLs externas
+  })
+);
 
 
 // ============================================================================
@@ -67,10 +67,12 @@ app.use(helmet({
  * @security Si NODE_ENV=production y no hay FRONTEND_URL, la app no inicia.
  *           Esto previene configuraciones inseguras por defecto.
  */
-if (process.env.NODE_ENV === 'production' && !process.env.FRONTEND_URL) {
+if (
+  process.env.NODE_ENV === "production" &&
+  !process.env.FRONTEND_URL
+) {
   throw new Error(
-    'SECURITY ERROR: FRONTEND_URL environment variable is required in production.\n' +
-    'Please set it to your production frontend domain (e.g., https://mibiblioteca.com)'
+    "SECURITY ERROR: FRONTEND_URL environment variable is required in production."
   );
 }
 
@@ -83,34 +85,67 @@ if (process.env.NODE_ENV === 'production' && !process.env.FRONTEND_URL) {
  * @security El array se construye dinámicamente según NODE_ENV.
  *           Nunca hardcodear dominios de producción en el código fuente.
  */
-const isProduction = process.env.NODE_ENV === 'production';
+const isProduction = process.env.NODE_ENV === "production";
 
 const allowedOrigins = isProduction
-  ? [process.env.FRONTEND_URL].filter((o): o is string => Boolean(o))
+  ? [process.env.FRONTEND_URL].filter(
+      (origin): origin is string => Boolean(origin)
+    )
   : [
       process.env.FRONTEND_URL,
       "http://localhost:5173",
       "http://localhost:3000",
-    ].filter((o): o is string => Boolean(o));
+    ].filter((origin): origin is string => Boolean(origin));
 
 const corsOptions: CorsOptions = {
-  origin: (origin: string | undefined, callback: CorsCallback) => {
-    // Permitir requests sin origin (como Postman, curl, o server-to-server)
+  origin: (
+    origin: string | undefined,
+    callback: CorsCallback
+  ) => {
     if (!origin || allowedOrigins.includes(origin)) {
       callback(null, true);
-    } else {
-      if (!isProduction) {
-        console.warn(`🚫 CORS bloqueado para origen: ${origin}`);
-      }
-      callback(new Error(`Forbidden: origin '${origin}' not allowed`));
+      return;
     }
+
+    callback(
+      Object.assign(
+        new Error(`Forbidden: origin '${origin}' not allowed by CORS`),
+        { statusCode: 403 }
+      ),
+      false
+    );
   },
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Authorization'],
-  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+  allowedHeaders: ["Content-Type", "Authorization"],
+  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
 };
 
 app.use(cors(corsOptions));
+
+const requireAllowedAuthOrigin = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  const origin = req.headers.origin;
+
+  if (!origin) {
+    next();
+    return;
+  }
+
+  if (allowedOrigins.includes(origin)) {
+    next();
+    return;
+  }
+
+  res.status(403).json({
+    success: false,
+    message: "Forbidden",
+  });
+};
+
+app.use("/auth", requireAllowedAuthOrigin);
 
 // ============================================================================
 // HEALTH CHECK ENDPOINT (FASE 2: Estabilidad)
@@ -128,19 +163,23 @@ app.use(cors(corsOptions));
  * @status 200 Si todo está operativo
  * @status 503 Si la BD está desconectada
  */
-app.get('/health', (_req: Request, res: Response) => {
-  const dbStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
+app.get("/health", (_req: Request, res: Response) => {
+  const dbStates = [
+    "disconnected",
+    "connected",
+    "connecting",
+    "disconnecting",
+  ];
+
   const dbState = mongoose.connection.readyState;
-  
-  const isHealthy = dbState === 1; // 1 = connected
-  
+
   const healthCheck = {
-    status: isHealthy ? 'ok' : 'error',
-    database: dbStates[dbState] || 'unknown',
-    timestamp: new Date().toISOString()
+    status: dbState === 1 ? "ok" : "error",
+    database: dbStates[dbState] || "unknown",
+    timestamp: new Date().toISOString(),
   };
-  
-  res.status(isHealthy ? 200 : 503).json(healthCheck);
+
+  res.status(dbState === 1 ? 200 : 503).json(healthCheck);
 });
 
 
