@@ -269,13 +269,12 @@ const refreshAccessToken = async (
       return;
     }
 
-    const refreshTokenDoc = await RefreshToken.findOne({
-      tokenFamily: tokenFamily,
-      revokedAt: null,
+    const familyDocuments = await RefreshToken.find({
+      tokenFamily,
       expiresAt: { $gt: new Date() },
     }).sort({ createdAt: -1 });
 
-    if (!refreshTokenDoc) {
+    if (familyDocuments.length === 0) {
       res.status(401).json({
         success: false,
         message: "Invalid or expired refresh token",
@@ -283,12 +282,21 @@ const refreshAccessToken = async (
       return;
     }
 
-    const isTokenValid = await bcryptjs.compare(
-      refreshTokenPlain,
-      refreshTokenDoc.tokenHash
-    );
+    let matchedDocument = null;
 
-    if (!isTokenValid) {
+    for (const document of familyDocuments) {
+      const isTokenValid = await bcryptjs.compare(
+        refreshTokenPlain,
+        document.tokenHash
+      );
+
+      if (isTokenValid) {
+        matchedDocument = document;
+        break;
+      }
+    }
+
+    if (!matchedDocument) {
       res.status(401).json({
         success: false,
         message: "Invalid refresh token",
@@ -296,28 +304,32 @@ const refreshAccessToken = async (
       return;
     }
 
-    if (refreshTokenDoc.replacedByTokenHash) {
+    if (matchedDocument.replacedByTokenHash || matchedDocument.revokedAt) {
       await RefreshToken.updateMany(
-        { tokenFamily: tokenFamily, revokedAt: null },
+        { tokenFamily, revokedAt: null },
         { revokedAt: new Date() }
       );
-      
+
       res.clearCookie("refreshToken", {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
         path: "/auth/refresh",
       });
-      
+
       res.clearCookie("tokenFamily", {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
         path: "/auth/refresh",
       });
-      
-      auditLog("TOKEN_REUSE_DETECTED", refreshTokenDoc.userId.toString(), req);
-      
+
+      auditLog(
+        "TOKEN_REUSE_DETECTED",
+        matchedDocument.userId.toString(),
+        req
+      );
+
       res.status(401).json({
         success: false,
         message: "Security violation detected. All sessions terminated.",
@@ -325,8 +337,71 @@ const refreshAccessToken = async (
       return;
     }
 
-    const user = await User.findById(refreshTokenDoc.userId);
+    const newRefreshTokenPlain = uuidv4();
+    const newRefreshTokenHash = await bcryptjs.hash(
+      newRefreshTokenPlain,
+      SALT_ROUNDS
+    );
+    const now = new Date();
+
+    const claimedDocument = await RefreshToken.findOneAndUpdate(
+      {
+        _id: matchedDocument._id,
+        tokenFamily,
+        revokedAt: null,
+        expiresAt: { $gt: now },
+        replacedByTokenHash: null,
+      },
+      {
+        $set: {
+          revokedAt: now,
+          replacedByTokenHash: newRefreshTokenHash,
+        },
+      },
+      { new: false }
+    );
+
+    if (!claimedDocument) {
+      await RefreshToken.updateMany(
+        { tokenFamily, revokedAt: null },
+        { revokedAt: new Date() }
+      );
+
+      res.clearCookie("refreshToken", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
+        path: "/auth/refresh",
+      });
+
+      res.clearCookie("tokenFamily", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
+        path: "/auth/refresh",
+      });
+
+      auditLog(
+        "TOKEN_REFRESH_CONFLICT",
+        matchedDocument.userId.toString(),
+        req
+      );
+
+      res.status(401).json({
+        success: false,
+        message: "Security violation detected. All sessions terminated.",
+      });
+      return;
+    }
+
+    const user = await User.findById(claimedDocument.userId);
+
     if (!user) {
+      await RefreshToken.updateMany(
+        { tokenFamily, revokedAt: null },
+        { revokedAt: new Date() }
+      );
+
       res.status(401).json({
         success: false,
         message: "User not found",
@@ -334,24 +409,24 @@ const refreshAccessToken = async (
       return;
     }
 
-    const secretKey = process.env.JWT_SECRET!;
-
-    const newRefreshTokenPlain = uuidv4();
-    const newRefreshTokenHash = await bcryptjs.hash(newRefreshTokenPlain, SALT_ROUNDS);
-    const newExpiresAt = new Date(Date.now() + REFRESH_TOKEN_EXPIRES_IN_MS);
-
-    refreshTokenDoc.replacedByTokenHash = newRefreshTokenHash;
-    refreshTokenDoc.revokedAt = new Date();
-    await refreshTokenDoc.save();
+    const newExpiresAt = new Date(
+      Date.now() + REFRESH_TOKEN_EXPIRES_IN_MS
+    );
 
     await RefreshToken.create({
       userId: user._id,
       tokenHash: newRefreshTokenHash,
-      tokenFamily: tokenFamily,
+      tokenFamily,
       expiresAt: newExpiresAt,
       ipAddress: req.ip || undefined,
       userAgent: req.headers["user-agent"] || undefined,
     });
+
+    const secretKey = process.env.JWT_SECRET;
+
+    if (!secretKey) {
+      throw new Error("JWT_SECRET is not configured");
+    }
 
     const accessPayload = {
       id: user._id.toString(),
@@ -388,7 +463,6 @@ const refreshAccessToken = async (
     });
 
     auditLog("TOKEN_REFRESHED", user._id.toString(), req);
-
   } catch (error: unknown) {
     next(error);
   }
